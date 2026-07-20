@@ -7,7 +7,7 @@
 # child resources take no account/detector id — so an explicit
 # `depends_on = [aws_macie2_account.this]` establishes the create/destroy ordering
 # (Macie must be enabled before any child can be created). This mirrors the
-# tf-mod-aws-security-hub pattern.
+# terraform-aws-security-hub pattern.
 #
 # Only the taggable children (jobs, filters, custom data identifiers) receive
 # var.tags; aws_macie2_account and the export configuration are not taggable.

@@ -19,7 +19,7 @@ output "id" {
 output "service_role_arn" {
  description = <<EOT
 ARN of the AWSServiceRoleForAmazonMacie service-linked role that lets Macie
-monitor and analyze data in this account. Wire into tf-mod-aws-kms as a
+monitor and analyze data in this account. Wire into terraform-aws-kms as a
 key-policy principal when granting Macie access to a CMK for the
 classification-results export destination.
 EOT

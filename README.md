@@ -16,7 +16,7 @@
 - 🟢 **On by default.** The secure baseline enables Macie (`status = "ENABLED"`) and selects the **fastest** finding-publishing cadence (`FIFTEEN_MINUTES`) so PII/privacy-regulation exposure surfaces in Security Hub / EventBridge in minutes, not hours.
 - 🧬 **Custom PII/PHI detectors.** `custom_data_identifiers` are regex-based detectors for organization-specific formats (member/loan account numbers) that Macie's managed identifiers don't cover — referenced by classification jobs via `custom_data_identifier_ids`.
 - 🗂️ **Discovery jobs against your S3 estate.** `classification_jobs` scan caller-owned buckets — `ONE_TIME` or `SCHEDULED`, by explicit bucket list **or** property/tag-based `bucket_criteria`, with object-level `scoping`.
-- 🔐 **CMK-encrypted long-term results — the one real KMS lever.** The **only** place a customer-managed key genuinely applies in the Macie family is `aws_macie2_classification_export_configuration`, whose `kms_key_arn` is **Required** by the provider. Omit it (90-day AWS-managed-key retention) or supply a CMK from `tf-mod-aws-kms` — there is no AWS-managed-key export path.
+- 🔐 **CMK-encrypted long-term results — the one real KMS lever.** The **only** place a customer-managed key genuinely applies in the Macie family is `aws_macie2_classification_export_configuration`, whose `kms_key_arn` is **Required** by the provider. Omit it (90-day AWS-managed-key retention) or supply a CMK from `terraform-aws-kms` — there is no AWS-managed-key export path.
 - 🔁 **Correct ordering, automatically.** Macie children take no account id, so every child carries `depends_on = [aws_macie2_account.this]` — the graph encodes `account → identifiers / filters / jobs / export` and tears down in reverse.
 - 🏷️ **Tags where they're accepted.** `var.tags` flows to the **taggable** resources (jobs, filters, custom data identifiers) and merges with provider `default_tags`; **`aws_macie2_account` and the export configuration are not taggable**.
 
@@ -38,16 +38,16 @@ Whether it's a star, a professional connection, or a coffee, every gesture helps
 
 ## 🗺️ Where this fits in the family
 
-`tf-mod-aws-macie` is a **security consumer** — it wires foundation resources (the S3 buckets to scan, an export bucket, a CMK for that export) into the account's data-discovery plane and feeds findings downstream to aggregation and response.
+`terraform-aws-macie` is a **security consumer** — it wires foundation resources (the S3 buckets to scan, an export bucket, a CMK for that export) into the account's data-discovery plane and feeds findings downstream to aggregation and response.
 
 ```mermaid
 flowchart LR
- s3["tf-mod-aws-s3-bucket<br/>scan targets + results-export bucket"]
- kms["tf-mod-aws-kms<br/>export CMK"]
- macie["tf-mod-aws-macie"]
- hub["tf-mod-aws-security-hub<br/>findings aggregation"]
- eb["tf-mod-aws-eventbridge<br/>finding-driven response"]
- gd["tf-mod-aws-guardduty<br/>threat-detection peer"]
+ s3["terraform-aws-s3-bucket<br/>scan targets + results-export bucket"]
+ kms["terraform-aws-kms<br/>export CMK"]
+ macie["terraform-aws-macie"]
+ hub["terraform-aws-security-hub<br/>findings aggregation"]
+ eb["terraform-aws-eventbridge<br/>finding-driven response"]
+ gd["terraform-aws-guardduty<br/>threat-detection peer"]
 
  s3 -->|"bucket names / export bucket_name"| macie
  kms -->|"export kms_key_arn"| macie
@@ -64,7 +64,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
- subgraph mod["tf-mod-aws-macie"]
+ subgraph mod["terraform-aws-macie"]
  acct["aws_macie2_account.this<br/>(keystone)<br/>status + finding_publishing_frequency"]
  cdi["aws_macie2_custom_data_identifier.this<br/>for_each custom_data_identifiers"]
  filt["aws_macie2_findings_filter.this<br/>for_each findings_filters"]
@@ -117,7 +117,7 @@ Least-privilege actions the **Terraform execution identity** needs to manage thi
 | `macie2:TagResource`, `macie2:UntagResource`, `macie2:ListTagsForResource` | Tagging | Jobs, filters, custom data identifiers only (**account + export config untaggable**) |
 | `iam:CreateServiceLinkedRole` | SLR auto-creation for `macie.amazonaws.com` | First `EnableMacie` in the account+Region — AWS creates `AWSServiceRoleForAmazonMacie` transparently |
 
-> 🔒 **The CMK grants are not on the Terraform identity.** When `classification_export_configuration` is used, `kms:GenerateDataKey` / `kms:Decrypt` / `kms:DescribeKey` must be granted to the **Macie service-linked role** in the **CMK key policy** (`tf-mod-aws-kms`) — **not** to the Terraform runner. Macie validates this at create time.
+> 🔒 **The CMK grants are not on the Terraform identity.** When `classification_export_configuration` is used, `kms:GenerateDataKey` / `kms:Decrypt` / `kms:DescribeKey` must be granted to the **Macie service-linked role** in the **CMK key policy** (`terraform-aws-kms`) — **not** to the Terraform runner. Macie validates this at create time.
 
 > ℹ️ **No `iam:PassRole`.** Macie uses a service-linked role it manages itself; this module passes no IAM role.
 
@@ -130,7 +130,7 @@ Least-privilege actions the **Terraform execution identity** needs to manage thi
 - **Classification jobs cannot be deleted via the API.** Terraform can cancel/pause a running job (`job_status = "CANCELLED"`) but the Macie API has no `DeleteClassificationJob` — `terraform destroy` cancels the job and removes it from state; the job record persists on the AWS side until AWS's own retention.
 - **Export configuration is a per-Region singleton.** Only one `aws_macie2_classification_export_configuration` may exist per account+Region — modeled here as an optional single object, never a `for_each`. Its **import id is the Region string** (`terraform import... us-east-1`).
 - **Results retention without export.** Without an export configuration, Macie retains sensitive-data discovery **results** for only **90 days** under an AWS-managed key you cannot configure (findings themselves follow Macie's own retention). Supply `classification_export_configuration` for durable, CMK-encrypted retention.
-- **Scan / export S3 buckets are out of scope.** The buckets Macie scans and the results-export destination bucket are created, encrypted, public-access-blocked, and policy-managed by **`tf-mod-aws-s3-bucket`** — referenced here by name only.
+- **Scan / export S3 buckets are out of scope.** The buckets Macie scans and the results-export destination bucket are created, encrypted, public-access-blocked, and policy-managed by **`terraform-aws-s3-bucket`** — referenced here by name only.
 - **Service quotas.** Job concurrency and S3 object-processing rate are subject to Macie service quotas — check the Service Quotas console before sizing large one-time jobs against big buckets.
 - **Region availability.** Macie is not available in every AWS Region — verify target-Region support before deploying.
 
@@ -139,7 +139,7 @@ Least-privilege actions the **Terraform execution identity** needs to manage thi
 ## 📁 Module Structure
 
 ```
-tf-mod-aws-macie/
+terraform-aws-macie/
 ├── providers.tf # required_providers (aws >= 6.0, < 7.0); no provider block
 ├── variables.tf # status → frequency → custom_data_identifiers → findings_filters → classification_jobs → export config → tags → timeouts
 ├── main.tf # account (this) → custom data identifiers / filters / jobs / export (all depends_on account)
@@ -156,7 +156,7 @@ Smallest secure call — Macie on, fastest publishing, nothing scanned yet:
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   # Secure defaults already on: status = "ENABLED",
   # finding_publishing_frequency = "FIFTEEN_MINUTES". Add classification_jobs
@@ -177,9 +177,9 @@ module "macie" {
 
 | Input | Type | Source module |
 |---|---|---|
-| `classification_jobs[*].s3_job_definition.bucket_definitions[*].buckets` | `list(string)` (bucket names) | `tf-mod-aws-s3-bucket` (`name`/`id`) |
-| `classification_export_configuration.bucket_name` | `string` (bucket name) | `tf-mod-aws-s3-bucket` (`name`/`id`) |
-| `classification_export_configuration.kms_key_arn` | `string` (KMS key ARN) | `tf-mod-aws-kms` (`arn`) |
+| `classification_jobs[*].s3_job_definition.bucket_definitions[*].buckets` | `list(string)` (bucket names) | `terraform-aws-s3-bucket` (`name`/`id`) |
+| `classification_export_configuration.bucket_name` | `string` (bucket name) | `terraform-aws-s3-bucket` (`name`/`id`) |
+| `classification_export_configuration.kms_key_arn` | `string` (KMS key ARN) | `terraform-aws-kms` (`arn`) |
 | `classification_jobs[*].custom_data_identifier_ids` | `list(string)` | this module's `custom_data_identifier_ids` output |
 
 ### Emits
@@ -187,7 +187,7 @@ module "macie" {
 | Output | Description | Consumed by |
 |---|---|---|
 | `id` | Macie account enablement id | reference / audit |
-| `service_role_arn` | ARN of the `AWSServiceRoleForAmazonMacie` SLR | `tf-mod-aws-kms` (export CMK key-policy principal) |
+| `service_role_arn` | ARN of the `AWSServiceRoleForAmazonMacie` SLR | `terraform-aws-kms` (export CMK key-policy principal) |
 | `status` | Current account status (`ENABLED`/`PAUSED`) | audit/compliance reporting |
 | `finding_publishing_frequency` | Configured publishing cadence | audit |
 | `custom_data_identifier_ids` / `custom_data_identifier_arns` | Maps of name → id / ARN | job `custom_data_identifier_ids`; IAM policy scoping |
@@ -205,7 +205,7 @@ module "macie" {
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   # status = "ENABLED", finding_publishing_frequency = "FIFTEEN_MINUTES" — all defaults.
 }
@@ -222,7 +222,7 @@ provider "aws" {
 }
 
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   # Tags flow ONLY to taggable children (jobs/filters/custom data identifiers).
   # aws_macie2_account and the export configuration are NOT taggable.
@@ -249,7 +249,7 @@ module "macie" {
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   # Opt-out of the fastest default (documented exception) to reduce event volume.
   finding_publishing_frequency = "SIX_HOURS" # default FIFTEEN_MINUTES
@@ -262,7 +262,7 @@ module "macie" {
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   custom_data_identifiers = {
     casey-loan-number = {
@@ -283,7 +283,7 @@ module "macie" {
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   classification_jobs = {
     initial-npi-inventory = {
@@ -307,7 +307,7 @@ module "macie" {
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   custom_data_identifiers = {
     casey-loan-number = { regex = "-[0-9]{9}" }
@@ -333,7 +333,7 @@ module "macie" {
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   classification_jobs = {
     tagged-npi-buckets = {
@@ -361,7 +361,7 @@ module "macie" {
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   classification_jobs = {
     scoped-sweep = {
@@ -392,7 +392,7 @@ module "macie" {
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   findings_filters = {
     archive-low-severity-sandbox = {
@@ -416,11 +416,11 @@ module "macie" {
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   classification_export_configuration = {
-    bucket_name = module.results_bucket.id # from tf-mod-aws-s3-bucket
-    kms_key_arn = module.results_kms.arn   # from tf-mod-aws-kms (REQUIRED)
+    bucket_name = module.results_bucket.id # from terraform-aws-s3-bucket
+    kms_key_arn = module.results_kms.arn   # from terraform-aws-kms (REQUIRED)
     key_prefix  = "macie/results/"
   }
 }
@@ -435,7 +435,7 @@ module "macie" {
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   # Secure-by-default opt-out: suspends NEW analysis but keeps jobs, filters,
   # identifiers, and historical findings. NOT the same as destroying the account
@@ -450,7 +450,7 @@ module "macie" {
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   classification_jobs = {
     big-sweep = {
@@ -477,11 +477,11 @@ provider "aws" {
 }
 
 module "macie_use1" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 }
 
 module "macie_usw2" {
-  source    = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source    = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
   providers = { aws = aws.west }
 }
 ```
@@ -493,7 +493,7 @@ module "macie_usw2" {
 ```hcl
 # Customer-managed CMK for the results-export destination
 module "results_kms" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-kms?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-kms?ref=v1.0.0"
   name   = "casey/macie-results"
   # key policy grants the Macie SLR kms:GenerateDataKey/kms:Decrypt:
   key_service_principals = ["macie.amazonaws.com"]
@@ -501,7 +501,7 @@ module "results_kms" {
 
 # Secure results-export bucket (SSE-KMS, public access blocked)
 module "results_bucket" {
-  source      = "git::https://github.com/microsoftexpert/tf-mod-aws-s3-bucket?ref=v1.0.0"
+  source      = "git::https://github.com/microsoftexpert/terraform-aws-s3-bucket?ref=v1.0.0"
   bucket      = "casey-aws-macie-results"
   kms_key_arn = module.results_kms.arn
   #... attach the Macie bucket policy allowing macie.amazonaws.com to write
@@ -509,7 +509,7 @@ module "results_bucket" {
 
 # This module — enablement + custom detector + scheduled job + CMK-encrypted export
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   custom_data_identifiers = {
     casey-loan-number = { regex = "-[0-9]{9}", keywords = ["loan"] }
@@ -545,7 +545,7 @@ module "macie" {
 
 ```hcl
 module "macie" {
-  source = "git::https://github.com/microsoftexpert/tf-mod-aws-macie?ref=v1.0.0"
+  source = "git::https://github.com/microsoftexpert/terraform-aws-macie?ref=v1.0.0"
 
   # Enabled and fastest publishing for maximum PII-exposure visibility.
   status                       = "ENABLED"
@@ -609,7 +609,7 @@ See `variables.tf` for full heredoc schemas and validation rules.
 - **Child ARN/id formats.** `findings_filter_arns` and `custom_data_identifier_arns` are `arn:<partition>:macie2:<region>:<account>:...`. Provider v6.53.0 **does** expose `job_arn` and `job_id` on `aws_macie2_classification_job` (`arn:<partition>:macie2:<region>:<account>:classification-job/<job-id>`) — surfaced as `classification_job_arns`, correcting the SCOPE.md prediction that jobs had "no ARN".
 - **Force-new fields.** A custom data identifier's `name` (map key) and `regex`, and a findings filter's `name` (map key), are FORCE-NEW — renaming a map key destroys and recreates that resource. Most `classification_job` `s3_job_definition` / `job_type` fields are effectively FORCE-NEW; a job cannot be reshaped in place. The account's `status` and `finding_publishing_frequency` are **mutable**.
 - **`tags` ↔ `tags_all` ↔ `default_tags`.** `var.tags` flows only to the **taggable** resources — jobs, filters, custom data identifiers. **`aws_macie2_account` and `aws_macie2_classification_export_configuration` accept no tags.** `tags_all` (surfaced per taggable child) is the provider-computed merge of resource tags over provider `default_tags`, with **resource tags winning** on key conflict. Child collections additionally merge per-item tags over `var.tags` (per-item wins). `default_tags` is the caller's provider-block concern — **never** set here.
-- **Ordering & eventual consistency.** Macie children take no account/detector id, so every child carries an explicit `depends_on = [aws_macie2_account.this]` (mirroring `tf-mod-aws-security-hub`). The graph guarantees Macie is enabled before any child and destroys children first. IAM/policy and SLR propagation can cause a transient create failure that succeeds on retry.
+- **Ordering & eventual consistency.** Macie children take no account/detector id, so every child carries an explicit `depends_on = [aws_macie2_account.this]` (mirroring `terraform-aws-security-hub`). The graph guarantees Macie is enabled before any child and destroys children first. IAM/policy and SLR propagation can cause a transient create failure that succeeds on retry.
 - **Destroy ordering & blast radius.** Destroy reverses creation. **Destroying the account association (not pausing) permanently deletes all Macie-managed resources** — jobs, custom data identifiers, and findings. Prefer `status = "PAUSED"` to suspend. `terraform destroy` on a classification job cancels it (there is no delete API) and drops it from state.
 - **us-east-1 globals.** N/A — Macie is a **regional** service with no global-resource coupling. There is **no `region` variable**; everything lives in the inherited provider's Region. For multi-Region coverage, use one module instance per Region via provider aliases (example 13).
 
@@ -631,8 +631,8 @@ Secure-by-default posture and every opt-out, explicitly:
 > The module bakes in *discovery posture* (Macie on, fastest publishing, CMK-only export when used) and deliberately leaves *what to suppress* (`findings_filters`) and *what to detect beyond the managed set* (`custom_data_identifiers`) to the caller — both are reviewed security decisions, never convenience defaults.
 
 Other principles:
-- **One composite, one keystone.** The account owns only the resources meaningless without Macie enabled (identifiers, filters, jobs, export). The **scan buckets**, the **export bucket**, and the **CMK** are deliberately out of scope (referenced by name/ARN) — shared governance resources owned by `tf-mod-aws-s3-bucket` and `tf-mod-aws-kms` — keeping blast radius to the Macie service plane.
-- **Organization-wide Macie administration is excluded.** Delegated-admin, member accounts, and org configuration are a distinct, singleton-per-org lifecycle left for a future `tf-mod-aws-macie-organization` module.
+- **One composite, one keystone.** The account owns only the resources meaningless without Macie enabled (identifiers, filters, jobs, export). The **scan buckets**, the **export bucket**, and the **CMK** are deliberately out of scope (referenced by name/ARN) — shared governance resources owned by `terraform-aws-s3-bucket` and `terraform-aws-kms` — keeping blast radius to the Macie service plane.
+- **Organization-wide Macie administration is excluded.** Delegated-admin, member accounts, and org configuration are a distinct, singleton-per-org lifecycle left for a future `terraform-aws-macie-organization` module.
 - **`for_each`, never `count`,** for every collection — keyed by stable caller strings so reorders don't churn the plan.
 - **Honest outputs.** No fabricated account ARN; `arn` is emitted only where the schema provides one, and `tags_all` reflects only taggable children.
 
@@ -689,7 +689,7 @@ custom_data_identifier_ids = { "casey-loan-number" = "1a2b3c4d-5e6f-7890-abcd-ef
 |---|---|---|
 | `ConflictException` / `Macie is already enabled` | An account enablement already exists in this account+Region (singleton) | Import the existing account, or manage Macie from a single module instance per Region |
 | `AccessDeniedException` enabling Macie | Identity lacks `macie2:EnableMacie` or `iam:CreateServiceLinkedRole` | Grant the account actions and SLR creation for `macie.amazonaws.com` |
-| Export config rejected / `kms_key_arn` required | `classification_export_configuration.kms_key_arn` missing or not a CMK ARN | Supply a customer-managed CMK ARN from `tf-mod-aws-kms` — there is no AWS-managed-key path |
+| Export config rejected / `kms_key_arn` required | `classification_export_configuration.kms_key_arn` missing or not a CMK ARN | Supply a customer-managed CMK ARN from `terraform-aws-kms` — there is no AWS-managed-key path |
 | Export create fails with a KMS/S3 error | CMK key policy or bucket policy doesn't grant the Macie SLR | Grant the Macie SLR `kms:GenerateDataKey`/`kms:Decrypt` on the CMK and write access on the bucket (kms/s3 modules) |
 | `SCHEDULED job requires schedule_frequency` (or the inverse) | `job_type`/`schedule_frequency` mismatch | SCHEDULED must set `schedule_frequency`; ONE_TIME must omit it (module-validated) |
 | `bucket_definitions` and `bucket_criteria` conflict | Both set on one job's `s3_job_definition` | Set exactly one (module-validated) — explicit buckets **or** property/tag criteria |
@@ -708,7 +708,7 @@ custom_data_identifier_ids = { "casey-loan-number" = "1a2b3c4d-5e6f-7890-abcd-ef
 - [Building custom data identifiers](https://docs.aws.amazon.com/macie/latest/user/custom-data-identifiers.html)
 - [Amazon Macie quotas](https://docs.aws.amazon.com/macie/latest/user/macie-quotas.html)
 - Terraform: [`aws_macie2_account`](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/macie2_account) · [`aws_macie2_custom_data_identifier`](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/macie2_custom_data_identifier) · [`aws_macie2_findings_filter`](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/macie2_findings_filter) · [`aws_macie2_classification_job`](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/macie2_classification_job) · [`aws_macie2_classification_export_configuration`](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/macie2_classification_export_configuration)
-- Sibling modules: `tf-mod-aws-s3-bucket`, `tf-mod-aws-kms`, `tf-mod-aws-guardduty`, `tf-mod-aws-security-hub`, `tf-mod-aws-eventbridge`
+- Sibling modules: `terraform-aws-s3-bucket`, `terraform-aws-kms`, `terraform-aws-guardduty`, `terraform-aws-security-hub`, `terraform-aws-eventbridge`
 - Module internals: `SCOPE.md`
 
 ---

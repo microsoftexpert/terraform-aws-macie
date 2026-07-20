@@ -361,8 +361,8 @@ SINGLETON — at most one may exist per account per Region — so it is modeled 
 single object, never a for_each collection.
 
  classification_export_configuration = {
- bucket_name = string # S3 bucket name — from tf-mod-aws-s3-bucket (name/id)
- kms_key_arn = string # KMS CMK ARN — from tf-mod-aws-kms (arn); REQUIRED by the provider
+ bucket_name = string # S3 bucket name — from terraform-aws-s3-bucket (name/id)
+ kms_key_arn = string # KMS CMK ARN — from terraform-aws-kms (arn); REQUIRED by the provider
  key_prefix = optional(string) # object-key prefix within the bucket
  }
 
@@ -377,7 +377,7 @@ supply a customer-managed CMK for long-term, auditable, revocable encryption. Th
 CMK's key policy must independently grant the Macie service-linked role
 kms:GenerateDataKey / kms:Decrypt — this module does not manage KMS key policies.
 The destination bucket's public-access-block, bucket policy, and SSE posture are
-owned by tf-mod-aws-s3-bucket, not this module. Import id is the Region string.
+owned by terraform-aws-s3-bucket, not this module. Import id is the Region string.
 EOT
  type = object({
  bucket_name = string

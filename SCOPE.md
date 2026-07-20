@@ -1,4 +1,4 @@
-# tf-mod-aws-macie — SCOPE
+# terraform-aws-macie — SCOPE
 
 Composite module for **Amazon Macie** sensitive-data discovery: account-level
 enablement, one-time/scheduled classification jobs against caller-owned S3
@@ -38,18 +38,18 @@ Referenced by `arn`, never created here:
 - **S3 buckets** — the caller's scan targets (`aws_macie2_classification_job`
   `s3_job_definition.bucket_definitions[].buckets`) and the results-export
   destination bucket (`aws_macie2_classification_export_configuration.s3_destination.bucket_name`).
-  Both come from `tf-mod-aws-s3-bucket` by bucket name/ARN. This module never
+  Both come from `terraform-aws-s3-bucket` by bucket name/ARN. This module never
   creates, encrypts, or applies a public-access-block to those buckets — that
   posture is entirely the S3 module's responsibility.
 - **KMS CMK** — for the classification-results export destination only, from
-  `tf-mod-aws-kms` by `arn`. The key's policy must independently grant Macie
+  `terraform-aws-kms` by `arn`. The key's policy must independently grant Macie
   (via its service-linked role) `kms:GenerateDataKey` / `kms:Decrypt` — this
   module does not manage KMS key policies.
 - **AWS Organizations delegated-admin wiring** (`aws_macie2_organization_admin_account`,
   `aws_macie2_organization_configuration`, `aws_macie2_member`,
   `aws_macie2_invitation_accepter`) — multi-account Macie administration is a
   distinct concern (organization-wide, singleton-per-org) and is deliberately
-  excluded from this per-account module. A future `tf-mod-aws-macie-organization`
+  excluded from this per-account module. A future `terraform-aws-macie-organization`
   module (Phase 2+) would own that surface if Casey's needs centralized Macie
   administration across the organization's accounts.
 - **AWS-managed key used for Macie's own internal storage** (findings, job
@@ -61,9 +61,9 @@ Referenced by `arn`, never created here:
 
 | Input | Type | Source module |
 |---|---|---|
-| `scan_bucket_names` (per classification job, via `s3_job_definition`) | `list(string)` (bucket names) | `tf-mod-aws-s3-bucket` (`name`/`id`) |
-| `export_destination_bucket_name` (classification export config) | `string` (bucket name) | `tf-mod-aws-s3-bucket` (`name`/`id`) |
-| `export_kms_key_arn` (classification export config) | `string` (ARN) | `tf-mod-aws-kms` (`arn`) |
+| `scan_bucket_names` (per classification job, via `s3_job_definition`) | `list(string)` (bucket names) | `terraform-aws-s3-bucket` (`name`/`id`) |
+| `export_destination_bucket_name` (classification export config) | `string` (bucket name) | `terraform-aws-s3-bucket` (`name`/`id`) |
+| `export_kms_key_arn` (classification export config) | `string` (ARN) | `terraform-aws-kms` (`arn`) |
 
 ## Required IAM permissions
 
@@ -124,7 +124,7 @@ Least-privilege actions the Terraform identity needs:
 | Output | Description | Consumed by |
 |---|---|---|
 | `id` | Macie account id (from `aws_macie2_account.this`) | Reference / audit; rarely consumed downstream since Macie is account-singleton |
-| `service_role_arn` | ARN of the auto-created `AWSServiceRoleForAmazonMacie` service-linked role | `tf-mod-aws-kms` (key-policy principal, when granting the service-linked role access to a CMK for classification export) |
+| `service_role_arn` | ARN of the auto-created `AWSServiceRoleForAmazonMacie` service-linked role | `terraform-aws-kms` (key-policy principal, when granting the service-linked role access to a CMK for classification export) |
 | `status` | Current Macie account status (`ENABLED`/`PAUSED`) | Audit/compliance reporting |
 | `finding_publishing_frequency` | Configured publishing cadence (`FIFTEEN_MINUTES`/`ONE_HOUR`/`SIX_HOURS`) | Audit |
 | `classification_job_ids` / `classification_job_arns` | Map of classification job id / ARN by caller key | Audit / Security Hub correlation |
@@ -210,7 +210,7 @@ Least-privilege actions the Terraform identity needs:
 >   which is a **`Required`** argument on that resource. It encrypts
 >   sensitive-data discovery *results* (JSON Lines analysis records) written
 >   to the **caller's S3 bucket** — a bucket owned and encrypted per
->   `tf-mod-aws-s3-bucket`'s own posture, not by Macie or this module. This
+>   `terraform-aws-s3-bucket`'s own posture, not by Macie or this module. This
 >   module cannot default that key to "AWS-managed" the way other Casey's modules
 >   default `kms_key_id = null`, because the provider marks the argument
 >   `Required` whenever the export-configuration resource is created — the
@@ -221,7 +221,7 @@ Least-privilege actions the Terraform identity needs:
 >   this module creates the export configuration with an AWS-managed key —
 >   the schema does not allow it.
 > - **Public access to scan/export S3 buckets** is entirely out of scope —
->   those buckets are created and secured by `tf-mod-aws-s3-bucket`
+>   those buckets are created and secured by `terraform-aws-s3-bucket`
 >   (public-access-block, bucket policy, SSE) before being referenced here by
 >   name/ARN.
 
@@ -248,7 +248,7 @@ Least-privilege actions the Terraform identity needs:
   member accounts, and org-wide configuration are a distinct lifecycle
   (organization-management-account-only, typically a one-time setup) and
   don't fit the composite's per-account child-collection pattern. Left for a
-  potential future `tf-mod-aws-macie-organization` module.
+  potential future `terraform-aws-macie-organization` module.
 - **Classification jobs, findings filters, and custom data identifiers are
   independent `for_each` collections**, not nested inside one another,
   because a findings filter and a custom data identifier both have lifecycles
